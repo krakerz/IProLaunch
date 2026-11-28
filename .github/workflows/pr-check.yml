@@ -3,21 +3,16 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
     paths-ignore: [README.md, CHANGELOG.md, LICENSE, INSTALL.txt, .gitignore]
-  push:
-    branches: [main]   # refreshes the cache PRs restore
-    paths-ignore: [README.md, CHANGELOG.md, LICENSE, INSTALL.txt, .gitignore]
 concurrency:
-  group: pr-check-${{ github.event.pull_request.number || github.ref }}
+  group: pr-check-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 permissions:
   contents: read
-env:
-  CARGO_TERM_COLOR: always
-  CARGO_PROFILE_DEV_DEBUG: "0"
+env: {}   # must equal build.yml's workflow + Linux-job env (cache key)
 jobs:
   check:
     if: github.event.action != 'closed'
-    runs-on: ubuntu-24.04   # pinned 2026-11; see "retired runner image"
+    runs-on: ubuntu-latest   # same as build.yml's Linux job (cache key)
     steps:
       - uses: actions/checkout@v4
       # same system dev libraries as the release build's Linux job (gilrs needs libudev)
@@ -27,8 +22,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: pr-check
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: false
       - run: cargo fmt -- --check
-      - run: cargo build --locked --all-targets
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
+      - run: cargo clippy --release --locked --all-targets -- -D warnings
+      - run: cargo build --release --locked
+      - run: cargo test --release --locked
