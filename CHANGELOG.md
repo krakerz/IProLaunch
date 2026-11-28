@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [1.48.1] — 2026-11-28
+
+### Fixed
+- A profile that fails to load is now shown in the Library status line (or on stderr for CLI commands) instead of being skipped silently.
+- Warnings about a skipped input device or an unwritable Windows-version marker are now printed instead of being lost.
+
+### Security
+- Dependencies updated past two published advisories.
+
 ## [1.48.0] — 2026-11-15
 
 ### Added

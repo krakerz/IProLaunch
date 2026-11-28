@@ -1,6 +1,6 @@
 [package]
 name = "iprolaunch"
-version = "1.48.0"
+version = "1.48.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
@@ -15,8 +15,6 @@ toml = "0.8"
 serde_json = "1"
 directories = "5"
 anyhow = "1"
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 time = { version = "0.3", features = ["formatting", "parsing", "serde", "local-offset"] }
 signal-hook = "0.3"
 ratatui = "0.30"

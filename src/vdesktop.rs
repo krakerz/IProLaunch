@@ -857,7 +857,7 @@ impl InputWatcher {
                 continue;
             }
             let Some(quoted) = sway_quote(&id) else {
-                tracing::warn!("skipping input device with an unsafe identifier: {id:?}");
+                eprintln!("iprolaunch: skipping input device with an unsafe identifier: {id:?}");
                 continue;
             };
             if swaymsg(&sock, &format!("input {quoted} events enabled")).is_ok() {
@@ -942,7 +942,7 @@ impl InputWatcher {
                 continue;
             }
             let Some(quoted) = sway_quote(&id) else {
-                tracing::warn!("skipping input device with an unsafe identifier: {id:?}");
+                eprintln!("iprolaunch: skipping input device with an unsafe identifier: {id:?}");
                 continue;
             };
             swaymsg(sock, &format!("input {quoted} events disabled"))?;
@@ -1034,7 +1034,9 @@ fn set_host_input(host: &HostDesktop, match_names: &[String], enabled: bool) -> 
             for (id, name, _) in sway_inputs(sock)? {
                 if is_sunshine_device(&id, &name, match_names) {
                     let Some(quoted) = sway_quote(&id) else {
-                        tracing::warn!("skipping input device with an unsafe identifier: {id:?}");
+                        eprintln!(
+                            "iprolaunch: skipping input device with an unsafe identifier: {id:?}"
+                        );
                         continue;
                     };
                     swaymsg(sock, &format!("input {quoted} events {state}"))?;
@@ -1112,7 +1114,7 @@ fn is_safe_hyprland_name(name: &str) -> bool {
 /// builds only have `keyword`.
 fn hyprland_set_enabled(sig: &str, name: &str, enabled: bool) -> Result<()> {
     if name.chars().any(char::is_control) {
-        tracing::warn!("skipping input device with an unsafe name: {name:?}");
+        eprintln!("iprolaunch: skipping input device with an unsafe name: {name:?}");
         return Ok(());
     }
     let escaped = name.replace('\\', "\\\\").replace('"', "\\\"");

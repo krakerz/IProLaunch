@@ -1030,28 +1030,46 @@ impl Profile {
         write_atomic(&dir.join("profile.toml"), raw.as_bytes())
     }
 
-    /// Lists `(slug, Profile)` for every profile on disk, skipping unreadable entries.
+    /// Lists `(slug, Profile)` for every profile on disk, printing each skipped one to stderr.
     pub fn load_all() -> Result<Vec<(String, Profile)>> {
+        let (profiles, failures) = Self::load_all_reporting()?;
+        for (path, err) in &failures {
+            eprintln!("iprolaunch: skipping profile {}: {err:#}", path.display());
+        }
+        Ok(profiles)
+    }
+
+    /// Like `load_all`, but returns the profiles that failed to load (their
+    /// `profile.toml` path and the error) instead of printing them. Folders
+    /// without a `profile.toml` are skipped silently.
+    #[expect(
+        clippy::type_complexity,
+        reason = "keeps the load result and failures together"
+    )]
+    pub fn load_all_reporting() -> Result<(Vec<(String, Profile)>, Vec<(PathBuf, anyhow::Error)>)> {
         let dir = Self::profiles_dir()?;
         if !dir.exists() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), Vec::new()));
         }
         let mut out = Vec::new();
+        let mut failures = Vec::new();
         for entry in fs::read_dir(&dir).with_context(|| format!("reading {}", dir.display()))? {
             let entry = entry?;
             if !entry.file_type()?.is_dir() {
                 continue;
             }
             let slug = entry.file_name().to_string_lossy().into_owned();
+            let path = dir.join(&slug).join("profile.toml");
+            // A stray folder (e.g. `logs/`) isn't a profile; only a real profile.toml can fail.
+            if !path.exists() {
+                continue;
+            }
             match Self::load(&slug) {
                 Ok(profile) => out.push((slug, profile)),
-                Err(err) => tracing::warn!(
-                    "skipping profile {}: {err:#}",
-                    dir.join(&slug).join("profile.toml").display()
-                ),
+                Err(err) => failures.push((path, err)),
             }
         }
-        Ok(out)
+        Ok((out, failures))
     }
 }
 
