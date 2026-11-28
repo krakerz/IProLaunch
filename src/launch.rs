@@ -824,7 +824,7 @@ fn apply_windows_version(
     // a no-op, never worth failing the whole launch over.
     let marker = windows_version_marker_path(prefix_path);
     if let Err(err) = fs::write(&marker, version) {
-        tracing::warn!("couldn't write {}: {err}", marker.display());
+        eprintln!("iprolaunch: couldn't write {}: {err}", marker.display());
     }
     Ok(())
 }

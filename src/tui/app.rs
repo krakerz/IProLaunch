@@ -925,10 +925,19 @@ impl App {
     /// already does for each one — so it stays negligible even with a large
     /// library; only runs here (startup/`r`), never on every render tick.
     pub fn refresh_profiles(&mut self) {
-        match Profile::load_all() {
-            Ok(mut profiles) => {
+        match Profile::load_all_reporting() {
+            Ok((mut profiles, failures)) => {
                 profiles.sort_by_key(|p| p.1.name.to_lowercase());
                 self.profiles = profiles;
+                // The TUI owns the terminal, so failures go to the status line, not stderr.
+                if let Some((path, err)) = failures.first() {
+                    let n = failures.len();
+                    let noun = if n == 1 { "profile" } else { "profiles" };
+                    self.status = Some(format!(
+                        "{n} {noun} couldn't be loaded: {}: {err:#}",
+                        path.display()
+                    ));
+                }
             }
             Err(err) => self.status = Some(format!("couldn't list library: {err:#}")),
         }
