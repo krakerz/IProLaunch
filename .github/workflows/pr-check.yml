@@ -1,7 +1,6 @@
 name: PR check
 on:
   pull_request:
-    types: [opened, synchronize, reopened, closed]
     paths-ignore: [README.md, CHANGELOG.md, LICENSE, INSTALL.txt, .gitignore]
 concurrency:
   group: pr-check-${{ github.event.pull_request.number }}
@@ -10,8 +9,6 @@ permissions:
   contents: read
 jobs:
   # Full release build + fmt/clippy/tests; uploads build-linux-<tree> for
-  # build.yml to reuse after the merge. Skipped on `closed` (that run only
-  # cancels the in-progress check).
+  # build.yml to reuse after the merge.
   check:
-    if: github.event.action != 'closed'
     uses: ./.github/workflows/ci-build.yml
