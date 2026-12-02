@@ -1,0 +1,107 @@
+name: CI build
+# Called by pr-check.yml (every PR push) and build.yml (fallback build and cache
+# warm-up on main): one definition, so a PR builds exactly what a release ships.
+on:
+  workflow_call:
+    inputs:
+      save-cache:
+        description: Save the dependency cache (main only; PRs never save)
+        type: boolean
+        default: false
+      upload:
+        description: Upload the unsigned bundle as build-linux-<tree>
+        type: boolean
+        default: true
+      skip-if-cached:
+        description: Probe the cache key first and skip everything on a hit (cache warm-up)
+        type: boolean
+        default: false
+
+jobs:
+  probe:
+    if: inputs.skip-if-cached
+    runs-on: ubuntu-latest
+    outputs:
+      cache-hit: ${{ steps.cache.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@v7
+      # same toolchain and rust-cache key inputs as the linux job below
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: "rustfmt, clippy" }
+      - id: cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: pr-check
+          lookup-only: true
+          save-if: false
+
+  linux:
+    needs: probe
+    # runs when probe is skipped (normal builds) or missed
+    if: ${{ !cancelled() && needs.probe.outputs.cache-hit != 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # gilrs' Linux gamepad backend needs libudev headers
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: "rustfmt, clippy" }
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: pr-check
+          save-if: ${{ inputs.save-cache }}
+      - run: cargo fmt -- --check
+      - run: cargo clippy --release --locked --all-targets -- -D warnings
+      - run: cargo build --release --locked
+      - run: cargo test --release --locked
+
+      # Unsigned: signing needs RELEASE_SIGNING_KEY, which only build.yml's
+      # release job on main sees. A tar keeps the binary's exec bit (artifact
+      # zips don't).
+      - name: Assemble release bundle
+        id: bundle
+        if: inputs.upload
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | sed -E 's/version = "(.*)"/\1/')
+          bundle="iprolaunch-v$version"
+          mkdir -p "$bundle"
+          cp target/release/iprolaunch "$bundle/"
+          cp config/config.example.toml "$bundle/"
+          cp -r assets/steam-library "$bundle/"
+          cp -r scripts "$bundle/"
+          cp LICENSE README.md "$bundle/"
+          cat > "$bundle/INSTALL.txt" <<'EOF'
+          iprolaunch — quick start
+          =========================
+
+          1. Copy `iprolaunch` to somewhere on your $PATH (e.g. ~/.local/bin).
+          2. Requires `umu-run` (umu-launcher) installed separately and on $PATH.
+          3. Config is generated automatically on first run at:
+               ~/.config/iprolaunch/config.toml
+             `config.example.toml` in this archive shows the shipped defaults —
+             not required, just a reference; edit the generated file directly.
+          4. Run a game once to add it to the library:
+               iprolaunch run /path/to/game.exe
+             Then list it:
+               iprolaunch library list
+             And quick-launch it by name (e.g. for a Steam shortcut):
+               iprolaunch "<name-from-library-list>"
+          5. `steam-library/` has cover/background/logo/wide-cover artwork
+             sized for Steam's non-Steam-game "Customization" screen, if you
+             add iprolaunch itself as a shortcut for Game Mode use.
+          6. `scripts/` (optional): routes directly-executed .exe files
+             through iprolaunch instead of wine — see the README FAQ.
+
+          Repo: https://github.com/krakerz/IProLaunch
+          EOF
+          tar -czf "$bundle.tar.gz" "$bundle"
+          echo "file=$bundle.tar.gz" >> "$GITHUB_OUTPUT"
+          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+
+      - if: inputs.upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-linux-${{ steps.bundle.outputs.tree }}
+          path: ${{ steps.bundle.outputs.file }}
+          retention-days: 7
+          if-no-files-found: error

@@ -7,39 +7,77 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build:
+  # Looks for a successful PR check run from this repo that built exactly this
+  # tree. Found → release reuses its artifacts; not found → build below.
+  find-build:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      tree: ${{ steps.tree.outputs.tree }}
+      run-id: ${{ steps.lookup.outputs.run-id }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - id: lookup
+        name: Find a reusable PR build
+        if: github.event_name == 'push'   # workflow_dispatch always builds
+        continue-on-error: true           # any API trouble → fall back to building
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TREE: ${{ steps.tree.outputs.tree }}
+          NEEDED: build-linux             # space-separated artifact prefixes the release needs
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          first="${NEEDED%% *}"
+          # Same-repo runs only: a fork PR's run lives in this repo but runs the
+          # fork's workflow file, so it could upload any artifact name.
+          runs=$(gh api "$repo/actions/artifacts?name=$first-$TREE&per_page=100" --jq \
+            '[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id) | .workflow_run.id] | unique | reverse | .[]')
+          for id in $runs; do
+            ok=$(gh api "$repo/actions/runs/$id" --jq \
+              '.event == "pull_request" and .conclusion == "success" and (.path | startswith(".github/workflows/pr-check.yml")) and .head_repository.full_name == .repository.full_name')
+            [ "$ok" = true ] || continue
+            have=$(gh api "$repo/actions/runs/$id/artifacts?per_page=100" --jq '[.artifacts[] | select(.expired == false) | .name]')
+            complete=true
+            for n in $NEEDED; do
+              jq -e --arg n "$n-$TREE" 'any(.[]; . == $n)' <<<"$have" >/dev/null || complete=false
+            done
+            if [ "$complete" = true ]; then
+              echo "::notice::Reusing build from run $id ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id), tree $TREE"
+              echo "run-id=$id" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "::notice::No reusable PR build for tree $TREE; building"
+
+  build:
+    needs: find-build
+    if: needs.find-build.outputs.run-id == ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci-build.yml
+    with:
+      save-cache: true
+
+  release:
+    needs: [find-build, build]
+    if: >-
+      ${{ !cancelled() && needs.find-build.result == 'success' &&
+          (needs.build.result == 'success' ||
+           (needs.build.result == 'skipped' && needs.find-build.outputs.run-id != '')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: pr-check   # the PR check restores this cache
-
-      - name: Install libudev headers (gilrs' Linux gamepad backend needs them to build)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libudev-dev
-
-      - name: Format check
-        run: cargo fmt -- --check
-
-      - name: Clippy
-        run: cargo clippy --release --all-targets -- -D warnings
-
-      - name: Test
-        run: cargo test --release
-
-      - name: Build release binary
-        run: cargo build --release
 
       - name: Resolve version
         id: version
@@ -49,10 +87,31 @@ jobs:
         id: tag
         run: |
           if git ls-remote --exit-code --tags origin "refs/tags/v${{ steps.version.outputs.version }}" >/dev/null 2>&1; then
+            echo "::notice::v${{ steps.version.outputs.version }} is already released; built/verified only. Bump Cargo.toml to publish a new version"
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Download the PR build
+        if: steps.tag.outputs.exists == 'false' && needs.find-build.outputs.run-id != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: build-linux-${{ needs.find-build.outputs.tree }}
+          path: dist
+          run-id: ${{ needs.find-build.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Download this run's build
+        if: steps.tag.outputs.exists == 'false' && needs.find-build.outputs.run-id == ''
+        uses: actions/download-artifact@v8
+        with:
+          name: build-linux-${{ needs.find-build.outputs.tree }}
+          path: dist
+
+      - name: Check the bundle is there
+        if: steps.tag.outputs.exists == 'false'
+        run: test -f "dist/iprolaunch-v${{ steps.version.outputs.version }}.tar.gz"
 
       - name: Extract changelog section
         if: steps.tag.outputs.exists == 'false'
@@ -69,42 +128,6 @@ jobs:
             echo "[Full changelog](${{ github.server_url }}/${{ github.repository }}/blob/main/CHANGELOG.md)"
           } >> release-notes.md
 
-      - name: Assemble release bundle
-        if: steps.tag.outputs.exists == 'false'
-        run: |
-          bundle="iprolaunch-v${{ steps.version.outputs.version }}"
-          mkdir -p "$bundle"
-          cp target/release/iprolaunch "$bundle/"
-          cp config/config.example.toml "$bundle/"
-          cp -r assets/steam-library "$bundle/"
-          cp -r scripts "$bundle/"
-          cp LICENSE README.md "$bundle/"
-          cat > "$bundle/INSTALL.txt" <<'EOF'
-          iprolaunch — quick start
-          =========================
-
-          1. Copy `iprolaunch` to somewhere on your $PATH (e.g. ~/.local/bin).
-          2. Requires `umu-run` (umu-launcher) installed separately and on $PATH.
-          3. Config is generated automatically on first run at:
-               ~/.config/iprolaunch/config.toml
-             `config.example.toml` in this archive shows the shipped defaults —
-             not required, just a reference; edit the generated file directly.
-          4. Run a game once to add it to the library:
-               iprolaunch run /path/to/game.exe
-             Then list it:
-               iprolaunch library list
-             And quick-launch it by name (e.g. for a Steam shortcut):
-               iprolaunch "<name-from-library-list>"
-          5. `steam-library/` has cover/background/logo/wide-cover artwork
-             sized for Steam's non-Steam-game "Customization" screen, if you
-             add iprolaunch itself as a shortcut for Game Mode use.
-          6. `scripts/` (optional): routes directly-executed .exe files
-             through iprolaunch instead of wine — see the README FAQ.
-
-          Repo: https://github.com/krakerz/IProLaunch
-          EOF
-          tar -czf "$bundle.tar.gz" "$bundle"
-
       # The self-updater refuses an archive without a valid signature, so an
       # unsigned release must never be drafted.
       - name: Sign release bundle
@@ -113,7 +136,7 @@ jobs:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
           test -n "$RELEASE_SIGNING_KEY" || { echo "RELEASE_SIGNING_KEY secret is not set"; exit 1; }
-          archive="iprolaunch-v${{ steps.version.outputs.version }}.tar.gz"
+          archive="dist/iprolaunch-v${{ steps.version.outputs.version }}.tar.gz"
           key="$RUNNER_TEMP/release-signing.pem"
           ( umask 077; printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key" )
           openssl pkeyutl -sign -inkey "$key" -rawin -in "$archive" -out "$archive.sig"
@@ -131,5 +154,19 @@ jobs:
           name: ${{ steps.version.outputs.version }}
           body_path: release-notes.md
           files: |
-            iprolaunch-v${{ steps.version.outputs.version }}.tar.gz
-            iprolaunch-v${{ steps.version.outputs.version }}.tar.gz.sig
+            dist/iprolaunch-v${{ steps.version.outputs.version }}.tar.gz
+            dist/iprolaunch-v${{ steps.version.outputs.version }}.tar.gz.sig
+
+  # PRs only restore main's cache. When main reused a PR build it compiled
+  # nothing, so refresh the cache here, but only if its key is missing
+  # (Cargo.lock / toolchain changed). Not needed by release.
+  warm-cache:
+    needs: find-build
+    if: needs.find-build.outputs.run-id != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci-build.yml
+    with:
+      save-cache: true
+      upload: false
+      skip-if-cached: true
