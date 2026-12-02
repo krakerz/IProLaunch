@@ -8,22 +8,10 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
-env: {}   # must equal build.yml's workflow + Linux-job env (cache key)
 jobs:
+  # Full release build + fmt/clippy/tests; uploads build-linux-<tree> for
+  # build.yml to reuse after the merge. Skipped on `closed` (that run only
+  # cancels the in-progress check).
   check:
     if: github.event.action != 'closed'
-    runs-on: ubuntu-latest   # same as build.yml's Linux job (cache key)
-    steps:
-      - uses: actions/checkout@v7
-      # same system dev libraries as the release build's Linux job (gilrs needs libudev)
-      - run: sudo apt-get update && sudo apt-get install -y libudev-dev
-      - uses: dtolnay/rust-toolchain@stable
-        with: { components: "rustfmt, clippy" }
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: pr-check
-          save-if: false
-      - run: cargo fmt -- --check
-      - run: cargo clippy --release --locked --all-targets -- -D warnings
-      - run: cargo build --release --locked
-      - run: cargo test --release --locked
+    uses: ./.github/workflows/ci-build.yml
