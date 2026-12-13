@@ -1,20 +1,28 @@
-```
-    ________             __                           __
-   /  _/ __ \_________  / /   ____ ___  ______  _____/ /_
-   / // /_/ / ___/ __ \/ /   / __ `/ / / / __ \/ ___/ __ \
- _/ // ____/ /  / /_/ / /___/ /_/ / /_/ / / / / /__/ / / /
-/___/_/   /_/   \____/_____/\__,_/\__,_/_/ /_/\___/_/ /_/
-```
+<div align="center">
+
+<img src="assets/icon.svg" width="128" height="128" alt="IProLaunch logo" />
 
 # IProLaunch
 
-A small CLI/TUI launcher for running Windows apps and games through Proton on Linux, without going through Steam.
+**A small CLI/TUI launcher for running Windows apps and games through Proton on Linux, without going through Steam.**
 
-![The Library tab of the iprolaunch TUI](assets/screenshot.png)
+[![Latest Release](https://img.shields.io/github/v/release/krakerz/IProLaunch?style=for-the-badge&logo=github&label=Release&color=7EC8E3)](https://github.com/krakerz/IProLaunch/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/krakerz/IProLaunch/total?style=for-the-badge&label=Downloads&color=4A5A6A)](https://github.com/krakerz/IProLaunch/releases)
+[![Platform](https://img.shields.io/badge/Linux-x86__64-3DDC84?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/krakerz/IProLaunch/releases/latest)
+[![License](https://img.shields.io/github/license/krakerz/IProLaunch?style=for-the-badge&color=5C7CFA)](LICENSE)
+
+[Installation](#installation) • [Features](#features) • [Dependencies](#dependencies) • [Building](#building-from-source) • [Usage](#usage) • [FAQ](#faq)
+
+</div>
 
 ## Description
 
 IProLaunch — short for **Instant Proton Launch** — wraps [`umu-launcher`](https://github.com/Open-Wine-Components/umu-launcher) (`umu-run`) so you can launch any Windows `.exe` through Proton from outside Steam. Steam's own Proton integration only covers games added to your Steam library; IProLaunch provides per-game configuration, log retention, quick-launch commands for Steam non-Steam-game shortcuts or `binfmt_misc`, and an optional headless virtual desktop for Sunshine streaming.
+
+> [!NOTE]
+> Steam is **not** required to use IProLaunch — only `umu-run` on `$PATH`. Optional integrations for Steam, Sunshine, and desktop file managers are included.
+
+![The Library tab of the iprolaunch TUI](assets/screenshot.png)
 
 ## Features
 
@@ -148,7 +156,7 @@ iprolaunch sunshine prep <do|undo> [slug]
 Add `iprolaunch` itself as a non-Steam game with `-gm` (`--gamemode`) to run the full TUI in its own window without a terminal:
 
 ```text
-Target:         /home/deck/.local/bin/iprolaunch
+Target:         ~/.local/bin/iprolaunch
 Launch Options: -gm 1920x1200
 ```
 
@@ -225,10 +233,6 @@ Only to auto-fetch the `umu-database` (re-checked every 7 days by default via `[
 
 **After `integrate uninstall`, `.exe` files open with something else again — is that a bug?**
 No — `integrate install` backs up the previous default handler and `integrate uninstall` restores it (or leaves it unset if none was configured before).
-
-## License
-
-Copyright (C) 2026 Alvi. Licensed under the [GNU GPLv3](LICENSE) (or later).
 
 ---
 
