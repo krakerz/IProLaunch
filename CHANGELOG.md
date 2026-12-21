@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.48.2] — 2026-12-21
+### Fixed
+- Stream audio sink cleanup and reload now parse `pactl list short modules` instead of `pactl -f json list modules`, because PipeWire 1.6+ omits `index` in JSON module output (which caused duplicate `module-null-sink` loads and leaked sinks after streams ended).
+
 ## [1.48.1] — 2026-11-28
 
 ### Fixed

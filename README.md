@@ -11,7 +11,7 @@
 [![Platform](https://img.shields.io/badge/Linux-x86__64-3DDC84?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/krakerz/IProLaunch/releases/latest)
 [![License](https://img.shields.io/github/license/krakerz/IProLaunch?style=for-the-badge&color=5C7CFA)](LICENSE)
 
-[Installation](#installation) • [Features](#features) • [Dependencies](#dependencies) • [Building](#building-from-source) • [Usage](#usage) • [FAQ](#faq)
+[Preview](#preview) • [Features](#features) • [Dependencies](#dependencies) • [Installation](#installation) • [Building](#building-from-source) • [Usage](#usage) • [FAQ](#faq)
 
 </div>
 
@@ -22,7 +22,18 @@ IProLaunch — short for **Instant Proton Launch** — wraps [`umu-launcher`](ht
 > [!NOTE]
 > Steam is **not** required to use IProLaunch — only `umu-run` on `$PATH`. Optional integrations for Steam, Sunshine, and desktop file managers are included.
 
-![The Library tab of the iprolaunch TUI](assets/screenshot.png)
+## Preview
+
+<p align="center">
+  <img src=".github/readme-images/preview-library.png" width="800" alt="IProLaunch Library tab showing sandboxed game profiles" />
+  <br />
+  <sub><em>Library tab — manage profiles, quick-search, launch, edit, run winetricks, or share to Steam/Desktop/Sunshine</em></sub>
+</p>
+
+| Config | Sunshine |
+| :---: | :---: |
+| ![IProLaunch Config tab](.github/readme-images/preview-config.png) | ![IProLaunch Sunshine tab](.github/readme-images/preview-sunshine.png) |
+| Global defaults, gamescope settings, logging, and desktop integration | Headless Sway virtual desktop and streaming defaults |
 
 ## Features
 
@@ -176,7 +187,7 @@ Sunshine is expected to run on the same machine as IProLaunch (`[sunshine].host`
 3. Adjust default stream resolution, refresh rate, borderless mode, and audio channels in the **Sunshine** tab, or override them per game in the profile editor.
 4. Cover art is resolved in order: per-profile Steam app ID override, SteamGridDB (if `[steamgriddb].api_key` is set), then the Steam store by exact name. Covers are cached locally.
 
-Games run in a dedicated Sway virtual desktop with streamed input devices isolated from the host on Hyprland, Sway, and KDE, while keeping the host PC's audio output active. The virtual-desktop design is based on [LutrisToSunshine](https://github.com/Arbitrate3280/LutrisToSunshine).
+Games run in a dedicated Sway virtual desktop with streamed input devices isolated from the host on Hyprland, Sway, and KDE, while keeping the host PC's audio output active.
 
 ### Configuration
 
@@ -233,6 +244,11 @@ Only to auto-fetch the `umu-database` (re-checked every 7 days by default via `[
 
 **After `integrate uninstall`, `.exe` files open with something else again — is that a bug?**
 No — `integrate install` backs up the previous default handler and `integrate uninstall` restores it (or leaves it unset if none was configured before).
+
+## Credits
+
+- [`umu-launcher`](https://github.com/Open-Wine-Components/umu-launcher) — Proton/runtime execution via `umu-run`.
+- [LutrisToSunshine](https://github.com/Arbitrate3280/LutrisToSunshine) — design basis for the headless Sunshine virtual desktop.
 
 ---
 

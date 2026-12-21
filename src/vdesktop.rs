@@ -657,8 +657,7 @@ fn leftover_sink_action(
 /// Never while a client records it. Any pactl error leaves the timer alone.
 fn unload_leftover_sink(cfg: &Sunshine, sunshine_pid: u32, idle_since: &mut Option<Instant>) {
     let state = (|| -> Result<(bool, bool)> {
-        let loaded =
-            !our_sink_modules(&pactl_json(&["list", "modules"])?, &cfg.audio_sink).is_empty();
+        let loaded = !list_our_sink_modules(&cfg.audio_sink)?.is_empty();
         if !loaded {
             return Ok((false, false));
         }
@@ -1239,32 +1238,43 @@ fn sink_module_file() -> PathBuf {
     state_dir().join("sink-module-id")
 }
 
-/// Indices of the loaded null-sink modules that create `sink_name`.
-fn our_sink_modules(modules: &Value, sink_name: &str) -> Vec<u64> {
+/// Indices of the loaded null-sink modules that create `sink_name`, parsed
+/// from `pactl list short modules` (PipeWire 1.6+ omits `index` in `-f json`).
+fn our_sink_modules_short(text: &str, sink_name: &str) -> Vec<u64> {
     let wanted = format!("sink_name={sink_name}");
-    modules
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|m| m.get("name").and_then(Value::as_str) == Some("module-null-sink"))
-        .filter(|m| {
-            m.get("argument")
-                .and_then(Value::as_str)
-                .is_some_and(|a| a.split_whitespace().any(|t| t == wanted))
+    text.lines()
+        .filter_map(|line| {
+            let mut cols = line.splitn(3, '\t');
+            let idx = cols.next()?.trim().parse::<u64>().ok()?;
+            let name = cols.next()?.trim();
+            let args = cols.next().unwrap_or("");
+            (name == "module-null-sink" && args.split_whitespace().any(|t| t == wanted))
+                .then_some(idx)
         })
-        .filter_map(|m| m.get("index").and_then(Value::as_u64))
         .collect()
+}
+
+fn list_our_sink_modules(sink_name: &str) -> Result<Vec<u64>> {
+    let out = run_output(Command::new("pactl").args(["list", "short", "modules"]))
+        .context("running pactl list short modules")?;
+    if !out.status.success() {
+        bail!(
+            "pactl list short modules failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(our_sink_modules_short(
+        &String::from_utf8_lossy(&out.stdout),
+        sink_name,
+    ))
 }
 
 /// Unloads the stream sink by matching the module itself: a saved module id
 /// can outlive a pipewire-pulse restart and then name someone else's module.
 fn unload_sink(cfg: &Sunshine) {
-    let ids: Vec<String> = match pactl_json(&["list", "modules"]) {
-        Ok(json) => our_sink_modules(&json, &cfg.audio_sink)
-            .iter()
-            .map(u64::to_string)
-            .collect(),
-        // pactl without JSON output: fall back to the id saved at load time.
+    let ids: Vec<String> = match list_our_sink_modules(&cfg.audio_sink) {
+        Ok(ids) => ids.iter().map(u64::to_string).collect(),
+        // Fall back to the id saved at load time if `pactl list short modules` fails.
         Err(_) => fs::read_to_string(sink_module_file())
             .map(|id| vec![id.trim().to_string()])
             .unwrap_or_default()
@@ -2006,15 +2016,15 @@ mod tests {
 
     #[test]
     fn finds_only_our_null_sink_modules() {
-        let json: Value = serde_json::from_str(
-            r#"[
-                {"index": 4, "name": "module-null-sink", "argument": "sink_name=iprolaunch-stream channels=2"},
-                {"index": 5, "name": "module-null-sink", "argument": "sink_name=iprolaunch-stream-other"},
-                {"index": 6, "name": "module-echo-cancel", "argument": "sink_name=iprolaunch-stream"}
-            ]"#,
-        )
-        .unwrap();
-        assert_eq!(our_sink_modules(&json, "iprolaunch-stream"), vec![4]);
+        let short = "\
+4\tmodule-null-sink\tsink_name=iprolaunch-stream channels=2\n\
+5\tmodule-null-sink\tsink_name=iprolaunch-stream-other\n\
+6\tmodule-echo-cancel\tsink_name=iprolaunch-stream\n\
+7\tmodule-null-sink\tsink_name=iprolaunch-stream channels=6\n";
+        assert_eq!(
+            our_sink_modules_short(short, "iprolaunch-stream"),
+            vec![4, 7]
+        );
     }
 
     #[test]
